@@ -149,4 +149,65 @@ void main() {
     final star = calls.singleWhere((c) => c.method == 'setStarred');
     expect(star.arguments, {'id': 1, 'on': true});
   });
+
+  testWidgets('swipe right deletes unless undone, swipe left stars', (t) async {
+    final calls = <String>[];
+    var gone = false;
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('vault'), (c) async {
+      switch (c.method) {
+        case 'list':
+          Map<String, Object?> row(int id, String title, int message) => {
+            'id': id,
+            'package': 'w',
+            'label': 'App',
+            'title': title,
+            'text': 'text',
+            'sender': message == 1 ? 'Asha' : null,
+            'starred': 0,
+            'is_message': message,
+            'sbn_key': 'k$id',
+            'chat_count': message * 3,
+            'post_time': DateTime.now().millisecondsSinceEpoch,
+          };
+          return [if (!gone) row(2, 'Family', 1), row(1, 'Bank', 0)];
+        case 'status':
+          return {'granted': true, 'connected': true, 'batteryExempt': true};
+        case 'applyRetention':
+          return 0;
+        case 'delete' || 'deleteChat' || 'setStarred':
+          final id = (c.arguments as Map<Object?, Object?>)['id'];
+          calls.add('${c.method} $id');
+          if (c.method == 'deleteChat') gone = true;
+      }
+      return null;
+    });
+    messenger.setMockStreamHandler(
+      const EventChannel('vault/changes'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    await t.pumpWidget(const VaultApp(locked: false, onboarded: true));
+    await t.pumpAndSettle();
+
+    await t.drag(find.text('Bank'), const Offset(-600, 0));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(calls, ['setStarred 1']);
+    expect(find.text('Bank'), findsOneWidget);
+
+    await t.drag(find.text('Bank'), const Offset(600, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Bank'), findsNothing);
+    await t.tap(find.text('Undo'));
+    await t.pumpAndSettle();
+    expect(find.text('Bank'), findsOneWidget);
+    expect(calls, ['setStarred 1']);
+
+    await t.drag(find.text('Family'), const Offset(600, 0));
+    await t.pumpAndSettle();
+    expect(find.text('Chat deleted (3 messages)'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    expect(calls, ['setStarred 1', 'deleteChat 2']);
+    expect(find.text('Family'), findsNothing);
+  });
 }

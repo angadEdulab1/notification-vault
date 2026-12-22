@@ -271,6 +271,15 @@ abstract final class Vault {
   static Future<void> delete(int id) =>
       _channel.invokeMethod('delete', {'id': id});
 
+  /// Deletes the chat whose newest shown message is [newest]; later arrivals stay.
+  static Future<void> deleteChat(Item newest) =>
+      _channel.invokeMethod('deleteChat', {
+        'key': newest.key,
+        'title': newest.title,
+        'time': newest.time.millisecondsSinceEpoch,
+        'id': newest.id,
+      });
+
   static Future<void> deleteAll() => _channel.invokeMethod('deleteAll');
 
   static Future<int> applyRetention() async =>

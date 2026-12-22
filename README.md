@@ -5,6 +5,12 @@ them later, even after they were dismissed or the sender deleted the message.
 
 Everything stays on the phone: no internet permission, no analytics, no backup.
 
+## Download
+
+**[Download the latest APK](https://github.com/angadEdulab1/notification-vault/releases/latest/download/notification-vault.apk)**
+(Android 8.0 or later, 64-bit ARM). Install a newer version over the old one; the saved data is kept.
+Then follow [Set up the phone](#set-up-the-phone).
+
 ## Build
 
 Needs Flutter (stable) and the Android SDK (API 36). Android 8.0 or later on the phone.
@@ -67,6 +73,8 @@ only the apps you want.
 
 - A chat is one row on the home screen; tap it to read all its saved messages. Tap a message to star,
   copy or delete it. Search results and the *Starred* filter show single messages.
+- On the home screen, swipe a row right to delete it (with a few seconds to undo) and left to star it.
+  Deleting a chat row deletes all its saved messages.
 - Starred notifications are never auto-deleted. *Delete all* does delete them.
 - The open button goes to the exact chat or page while the notification is still showing. After that
   Android no longer knows the target, so it opens the app itself.

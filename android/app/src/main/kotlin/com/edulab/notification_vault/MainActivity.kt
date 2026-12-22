@@ -66,6 +66,12 @@ class MainActivity : FlutterFragmentActivity() {
             }
             "stats" -> query(result) { db.stats() }
             "delete" -> query(result) { db.delete(call.long("id")) }
+            "deleteChat" -> query(result) {
+                db.deleteChat(
+                    call.argument<String>("key")!!, call.argument<String>("title")!!,
+                    call.long("time"), call.long("id"),
+                )
+            }
             "setStarred" -> query(result) {
                 db.setStarred(call.long("id"), call.argument<Boolean>("on")!!)
                 null

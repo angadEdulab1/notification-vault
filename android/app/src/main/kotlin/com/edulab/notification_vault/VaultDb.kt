@@ -279,6 +279,11 @@ class VaultDb private constructor(private val file: File) {
 
     fun delete(id: Long) = deleteWhere("id=?", id)
 
+    /** Deletes a chat up to and including message [id], so one that arrived since then stays. */
+    fun deleteChat(key: String, title: String, time: Long, id: Long) = deleteWhere(
+        "is_message=1 AND sbn_key=? AND title=? AND (post_time,id)<=(?,?)", key, title, time, id,
+    )
+
     fun setStarred(id: Long, on: Boolean) = write { db ->
         db.run("UPDATE notifications SET starred=? WHERE id=?", on, id)
     }

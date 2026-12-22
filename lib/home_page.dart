@@ -38,6 +38,9 @@ class _HomePageState extends State<HomePage> {
   bool _searching = false;
   Status? _status;
 
+  /// Swiped away, but still in the database until Undo is no longer offered.
+  final _hidden = <int>{};
+
   /// Raised by every reload, so that an answer to an older question is dropped.
   int _generation = 0;
 
@@ -89,7 +92,7 @@ class _HomePageState extends State<HomePage> {
     final items = await Vault.list(_filter, limit: limit);
     if (!mounted || generation != _generation) return;
     setState(() {
-      _items = items;
+      _items = items.where((i) => !_hidden.contains(i.id)).toList();
       _hasMore = items.length == limit;
       _loaded = true;
       _loadingMore = false;
@@ -108,7 +111,7 @@ class _HomePageState extends State<HomePage> {
     );
     if (!mounted || generation != _generation) return;
     setState(() {
-      _items.addAll(more);
+      _items.addAll(more.where((i) => !_hidden.contains(i.id)));
       _hasMore = more.length == _pageSize;
       _loadingMore = false;
     });
@@ -170,6 +173,51 @@ class _HomePageState extends State<HomePage> {
     if (mounted) await _onResume();
   }
 
+  Future<void> _refreshInPlace() =>
+      _reload(limit: max(_pageSize, _items.length));
+
+  Future<void> _swipeDelete(Item item) async {
+    final wholeChat = item.isMessage && _filter.groupsChats;
+    setState(() {
+      _hidden.add(item.id);
+      _items.removeWhere((i) => i.id == item.id);
+    });
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final reason = await messenger
+        .showSnackBar(
+          SnackBar(
+            content: Text(
+              wholeChat && item.chatCount > 1
+                  ? 'Chat deleted (${item.chatCount} messages)'
+                  : 'Deleted',
+            ),
+            duration: const Duration(seconds: 5),
+            persist: false,
+            action: SnackBarAction(label: 'Undo', onPressed: () {}),
+          ),
+        )
+        .closed;
+    if (reason != SnackBarClosedReason.action) {
+      await (wholeChat ? Vault.deleteChat(item) : Vault.delete(item.id));
+    }
+    _hidden.remove(item.id);
+    if (mounted) await _refreshInPlace();
+  }
+
+  Future<void> _swipeStar(Item item) async {
+    await Vault.setStarred(item.id, on: !item.starred);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(item.starred ? 'Star removed' : 'Starred'),
+          duration: const Duration(seconds: 1),
+        ),
+      );
+    await _refreshInPlace();
+  }
+
   Future<void> _openItem(Item item) async {
     // Otherwise the search keyboard pops up again on return.
     FocusManager.instance.primaryFocus?.unfocus();
@@ -180,7 +228,7 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     // It may have been starred or deleted; stay at the same place in the list.
-    if (mounted) await _reload(limit: max(_pageSize, _items.length));
+    if (mounted) await _refreshInPlace();
   }
 
   @override
@@ -342,7 +390,29 @@ class _HomePageState extends State<HomePage> {
           WidgetsBinding.instance.addPostFrameCallback((_) => _loadMore());
         }
         final item = _items[i];
-        final tile = _ItemTile(item, onTap: () => _openItem(item));
+        final tile = Dismissible(
+          key: ValueKey(item.id),
+          background: _SwipeHint(
+            icon: Icons.delete_outline,
+            label: 'Delete',
+            alignment: Alignment.centerLeft,
+            color: Theme.of(context).colorScheme.errorContainer,
+          ),
+          secondaryBackground: _SwipeHint(
+            icon: item.starred ? Icons.star_border : Icons.star,
+            label: item.starred ? 'Remove star' : 'Star',
+            alignment: Alignment.centerRight,
+            color: Theme.of(context).colorScheme.primaryContainer,
+          ),
+          confirmDismiss: (direction) async {
+            if (direction == DismissDirection.startToEnd) return true;
+            // Starring leaves the row where it is, so it slides back.
+            unawaited(_swipeStar(item));
+            return false;
+          },
+          onDismissed: (_) => _swipeDelete(item),
+          child: _ItemTile(item, onTap: () => _openItem(item)),
+        );
         final newDay =
             i == 0 || !DateUtils.isSameDay(_items[i - 1].time, item.time);
         if (!newDay) return tile;
@@ -375,6 +445,32 @@ String dayName(DateTime time) {
   return time.year == now.year
       ? DateFormat('EEEE, d MMMM').format(time)
       : DateFormat('EEEE, d MMMM y').format(time);
+}
+
+/// What shows behind a row while it is being swiped.
+class _SwipeHint extends StatelessWidget {
+  const _SwipeHint({
+    required this.icon,
+    required this.label,
+    required this.alignment,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Alignment alignment;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    color: color,
+    alignment: alignment,
+    padding: const EdgeInsets.symmetric(horizontal: 24),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [Icon(icon), const SizedBox(width: 8), Text(label)],
+    ),
+  );
 }
 
 class _ItemTile extends StatelessWidget {
