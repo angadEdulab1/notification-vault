@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A bell inside a vault ring, kept inside the adaptive icon's safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4"
+        android:pathData="M54,27a27,27 0 1,0 0.01,0z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,38c-6.5,0 -11,5 -11,11.5v7l-3,4v2h28v-2l-3,-4v-7c0,-6.500 -4.500,-11.500 -11,-11.500zM50,65a4,4 0 0,0 8,0z" />
+</vector>
