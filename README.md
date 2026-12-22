@@ -63,6 +63,14 @@ means the app's notifications are saved and shown. Off means new ones are not sa
 hidden until you turn it on again. *Turn all off* in the menu lets you start from nothing and turn on
 only the apps you want.
 
+## Chats, stars and opening the app
+
+- A chat is one row on the home screen; tap it to read all its saved messages. Tap a message to star,
+  copy or delete it. Search results and the *Starred* filter show single messages.
+- Starred notifications are never auto-deleted. *Delete all* does delete them.
+- The open button goes to the exact chat or page while the notification is still showing. After that
+  Android no longer knows the target, so it opens the app itself.
+
 ## How it works
 
 - `CaptureService.kt` is a `NotificationListenerService`. Android runs it whether or not the app is

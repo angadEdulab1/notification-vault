@@ -75,7 +75,8 @@ class _SettingsPageState extends State<SettingsPage> {
         context,
         title: 'Delete older than $days ${days == 1 ? 'day' : 'days'}?',
         body:
-            'Older notifications are deleted now, and from then on as they reach that age.',
+            'Older notifications are deleted now, and from then on as they reach that age. '
+            'Starred ones are kept.',
         action: 'Turn on',
       );
       if (!sure) return;
@@ -103,7 +104,7 @@ class _SettingsPageState extends State<SettingsPage> {
       context,
       title: 'Delete everything?',
       body:
-          'All ${_stats?.rows ?? ''} saved notifications are deleted for good. '
+          'All ${_stats?.rows ?? ''} saved notifications are deleted for good, starred ones too. '
           'Your settings are kept.',
       action: 'Delete all',
     );

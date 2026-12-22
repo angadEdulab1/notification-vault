@@ -10,7 +10,11 @@ class Item {
       text = m['text'] as String?,
       sender = m['sender'] as String?,
       time = DateTime.fromMillisecondsSinceEpoch(m['post_time']! as int),
-      removed = m['removed'] == 1;
+      removed = m['removed'] == 1,
+      starred = m['starred'] == 1,
+      isMessage = m['is_message'] == 1,
+      key = m['sbn_key'] as String? ?? '',
+      chatCount = m['chat_count'] as int? ?? 0;
 
   final int id;
   final String package;
@@ -20,6 +24,16 @@ class Item {
   final String? sender;
   final DateTime time;
   final bool removed;
+  final bool starred;
+
+  /// Whether it is one message of a chat, rather than a plain notification.
+  final bool isMessage;
+
+  /// Android's key of the notification; together with the title it identifies a chat.
+  final String key;
+
+  /// Saved messages in the chat, where the list shows a chat as one row.
+  final int chatCount;
 
   /// Group chats need the sender in front; in a one-to-one chat it equals the title.
   String get preview =>
@@ -89,7 +103,13 @@ class AppEntry {
 }
 
 class Filter {
-  const Filter({this.packages = const {}, this.from, this.to, this.query = ''});
+  const Filter({
+    this.packages = const {},
+    this.from,
+    this.to,
+    this.query = '',
+    this.starred = false,
+  });
 
   final Set<String> packages;
   final DateTime? from;
@@ -97,18 +117,39 @@ class Filter {
   /// Last day included.
   final DateTime? to;
   final String query;
+  final bool starred;
+
+  /// Chats are one row while browsing. A search or the stars are about single messages.
+  bool get groupsChats => !starred && query.trim().isEmpty;
 
   bool get isEmpty =>
-      packages.isEmpty && from == null && to == null && query.trim().isEmpty;
+      packages.isEmpty &&
+      from == null &&
+      to == null &&
+      !starred &&
+      query.trim().isEmpty;
 
-  Filter withQuery(String q) =>
-      Filter(packages: packages, from: from, to: to, query: q);
+  Filter withQuery(String q) => Filter(
+    packages: packages,
+    from: from,
+    to: to,
+    query: q,
+    starred: starred,
+  );
 
   Filter withPackages(Set<String> p) =>
-      Filter(packages: p, from: from, to: to, query: query);
+      Filter(packages: p, from: from, to: to, query: query, starred: starred);
 
-  Filter withDates(DateTime? from, DateTime? to) =>
-      Filter(packages: packages, from: from, to: to, query: query);
+  Filter withDates(DateTime? from, DateTime? to) => Filter(
+    packages: packages,
+    from: from,
+    to: to,
+    query: query,
+    starred: starred,
+  );
+
+  Filter withStarred(bool on) =>
+      Filter(packages: packages, from: from, to: to, query: query, starred: on);
 }
 
 class Status {
@@ -148,12 +189,40 @@ abstract final class Vault {
               ? null
               : DateTime(to.year, to.month, to.day + 1).millisecondsSinceEpoch,
           'query': f.query,
+          'starred': f.starred,
+          'grouped': f.groupsChats,
           'beforeTime': after?.time.millisecondsSinceEpoch,
           'beforeId': after?.id,
           'limit': limit,
         });
     return [for (final r in rows!) Item(r)];
   }
+
+  /// Messages of the chat that [chat] belongs to, newest first.
+  static Future<List<Item>> chat(
+    Item chat, {
+    Item? after,
+    required int limit,
+  }) async {
+    final rows = await _channel
+        .invokeListMethod<Map<Object?, Object?>>('list', {
+          'chatKey': chat.key,
+          'chatTitle': chat.title,
+          'beforeTime': after?.time.millisecondsSinceEpoch,
+          'beforeId': after?.id,
+          'limit': limit,
+        });
+    return [for (final r in rows!) Item(r)];
+  }
+
+  static Future<void> setStarred(int id, {required bool on}) =>
+      _channel.invokeMethod('setStarred', {'id': id, 'on': on});
+
+  static Future<bool> openOriginal(Item item) async =>
+      (await _channel.invokeMethod<bool>('openOriginal', {
+        'package': item.package,
+        'key': item.key,
+      }))!;
 
   static Future<Detail?> detail(int id) async {
     final row = await _channel.invokeMapMethod<Object?, Object?>('detail', {

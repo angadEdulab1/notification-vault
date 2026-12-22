@@ -1,6 +1,8 @@
 package com.edulab.notification_vault
 
 import android.app.Activity
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -64,6 +66,13 @@ class MainActivity : FlutterFragmentActivity() {
             }
             "stats" -> query(result) { db.stats() }
             "delete" -> query(result) { db.delete(call.long("id")) }
+            "setStarred" -> query(result) {
+                db.setStarred(call.long("id"), call.argument<Boolean>("on")!!)
+                null
+            }
+            "openOriginal" -> result.success(
+                openOriginal(call.argument<String>("package")!!, call.argument<String>("key")!!),
+            )
             "deleteAll" -> query(result) { db.deleteAll(); null }
             "applyRetention" -> query(result) { db.applyRetention(force = true) }
             "setCaptured" -> query(result) {
@@ -138,6 +147,27 @@ class MainActivity : FlutterFragmentActivity() {
             if (open(detail)) return true
         }
         return open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+    }
+
+    private fun openOriginal(pkg: String, key: String): Boolean {
+        val exact = CaptureService.contentIntent(key)
+        if (exact != null) {
+            try {
+                // From Android 14 the sender has to allow the other app to come to the front.
+                val options = if (Build.VERSION.SDK_INT >= 34) {
+                    ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(
+                        ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+                    ).toBundle()
+                } else {
+                    null
+                }
+                exact.send(this, 0, null, null, null, null, options)
+                return true
+            } catch (_: PendingIntent.CanceledException) {
+                // Fall through to the app itself.
+            }
+        }
+        return packageManager.getLaunchIntentForPackage(pkg)?.let(::open) ?: false
     }
 
     private fun packageUri() = Uri.fromParts("package", packageName, null)

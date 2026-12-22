@@ -70,6 +70,7 @@ class VaultDb private constructor(private val file: File) {
         check(version <= SCHEMA_VERSION) { "Database is newer than this app" }
         if (version < 1) SCHEMA_V1.forEach { db.execSQL(it) }
         if (version < 2) SCHEMA_V2.forEach { db.execSQL(it) }
+        if (version < 3) SCHEMA_V3.forEach { db.execSQL(it) }
         db.execSQL("PRAGMA user_version=$SCHEMA_VERSION")
     }
 
@@ -171,9 +172,29 @@ class VaultDb private constructor(private val file: File) {
 
     // ---- browsing ---------------------------------------------------------------------------
 
+    /**
+     * One page, newest first. With `grouped`, a chat is one row: its newest message. With
+     * `chatKey` and `chatTitle`, only the messages of that chat, in full.
+     */
     fun list(f: Map<*, *>): List<Row> {
         val where = mutableListOf(CAPTURED)
         val args = mutableListOf<Any?>()
+        val grouped = f["grouped"] == true
+        val inChat = f["chatKey"] != null
+        if (inChat) {
+            where += "n.is_message=1 AND n.sbn_key=? AND n.title=?"
+            args += f["chatKey"]
+            args += f["chatTitle"]
+        }
+        if (f["starred"] == true) where += "n.starred=1"
+        if (grouped) {
+            // Within a date range, the newest message is the newest one before its end.
+            val to = (f["to"] as? Number)?.toLong()
+            where += """(n.is_message=0 OR NOT EXISTS(SELECT 1 FROM notifications m
+                WHERE m.is_message=1 AND m.sbn_key=n.sbn_key AND m.title=n.title
+                AND (m.post_time,m.id)>(n.post_time,n.id)
+                ${if (to != null) "AND m.post_time<$to" else ""}))"""
+        }
         val packages = (f["packages"] as? List<*>).orEmpty()
         if (packages.isNotEmpty()) {
             where += "n.package IN (${packages.joinToString(",") { "?" }})"
@@ -200,7 +221,9 @@ class VaultDb private constructor(private val file: File) {
         args += (f["limit"] as? Number)?.toLong() ?: 50L
         return read(
             """SELECT n.id, n.package, COALESCE(a.label,n.package) AS label, n.title,
-               substr(COALESCE(n.text,n.big_text),1,300) AS text, n.sender, n.post_time, n.removed
+               ${if (inChat) "n.text" else "substr(COALESCE(n.text,n.big_text),1,300) AS text"},
+               n.sender, n.post_time, n.removed, n.starred, n.is_message, n.sbn_key,
+               ${if (grouped) CHAT_COUNT else "0"} AS chat_count
                FROM notifications n LEFT JOIN apps a ON a.package=n.package
                WHERE ${where.joinToString(" AND ")}
                ORDER BY n.post_time DESC, n.id DESC LIMIT ?""",
@@ -256,6 +279,10 @@ class VaultDb private constructor(private val file: File) {
 
     fun delete(id: Long) = deleteWhere("id=?", id)
 
+    fun setStarred(id: Long, on: Boolean) = write { db ->
+        db.run("UPDATE notifications SET starred=? WHERE id=?", on, id)
+    }
+
     fun deleteAll() {
         deleteWhere("1")
         synchronized(writeLock) {
@@ -267,7 +294,7 @@ class VaultDb private constructor(private val file: File) {
         }
     }
 
-    /** Applies "auto-delete older than N days"; cheap to call often. Returns rows deleted. */
+    /** Applies "auto-delete older than N days" to all but starred rows; cheap to call often. Returns rows deleted. */
     fun applyRetention(force: Boolean = false): Long {
         val now = System.currentTimeMillis()
         synchronized(this) {
@@ -275,7 +302,7 @@ class VaultDb private constructor(private val file: File) {
             lastRetentionRun = now
         }
         val days = setting("retention_days")?.toLongOrNull() ?: 0
-        return if (days > 0) deleteWhere("post_time<?", now - days * DAY) else 0
+        return if (days > 0) deleteWhere("starred=0 AND post_time<?", now - days * DAY) else 0
     }
 
     fun setCaptured(pkg: String, on: Boolean) = write { db ->
@@ -304,7 +331,7 @@ class VaultDb private constructor(private val file: File) {
         while (true) {
             val batch = read(
                 """SELECT n.id, n.package, a.label AS app, n.title, n.sender, n.text, n.big_text,
-                   n.sub_text, n.post_time, n.removed, n.removed_time, n.is_message, n.channel_id,
+                   n.sub_text, n.post_time, n.removed, n.removed_time, n.is_message, n.starred, n.channel_id,
                    n.category, n.sbn_key FROM notifications n
                    LEFT JOIN apps a ON a.package=n.package WHERE n.id>? ORDER BY n.id LIMIT 500""",
                 last,
@@ -317,7 +344,11 @@ class VaultDb private constructor(private val file: File) {
 
     companion object {
         const val DAY = 86_400_000L
-        private const val SCHEMA_VERSION = 2
+        private const val SCHEMA_VERSION = 3
+
+        private const val CHAT_COUNT = "CASE WHEN n.is_message=1 THEN (SELECT COUNT(*) " +
+            "FROM notifications m WHERE m.is_message=1 AND m.sbn_key=n.sbn_key " +
+            "AND m.title=n.title) ELSE 0 END"
 
         /** SQL condition on `apps a`: the app's own switch, else the default, else on. */
         private const val CAPTURED = "(COALESCE(a.capture," +
@@ -363,6 +394,14 @@ class VaultDb private constructor(private val file: File) {
             "ALTER TABLE apps ADD COLUMN capture INTEGER",
             "UPDATE apps SET capture=0 WHERE excluded=1",
             "ALTER TABLE apps DROP COLUMN excluded",
+        )
+
+        /** Stars, and an index that finds the newest message of a chat. */
+        private val SCHEMA_V3 = listOf(
+            "ALTER TABLE notifications ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
+            "CREATE INDEX notif_starred ON notifications(post_time, id) WHERE starred=1",
+            """CREATE INDEX notif_chat ON notifications(sbn_key, title, post_time, id)
+               WHERE is_message=1""",
         )
 
         @Volatile private var instance: VaultDb? = null

@@ -1,6 +1,7 @@
 package com.edulab.notification_vault
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
@@ -17,6 +18,7 @@ class CaptureService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         connected = true
+        instance = this
         ping()
         // Catch up on whatever happened while the service was not running.
         val active = try {
@@ -37,11 +39,13 @@ class CaptureService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         connected = false
+        instance = null
         ping()
     }
 
     override fun onDestroy() {
         connected = false
+        instance = null
         super.onDestroy()
     }
 
@@ -141,6 +145,15 @@ class CaptureService : NotificationListenerService() {
 
         @Volatile var connected = false
             private set
+
+        /** Only while connected, which is the only time it can be asked anything. */
+        private var instance: CaptureService? = null
+
+        /** What a tap on the notification [key] would open; null once it is gone. */
+        fun contentIntent(key: String): PendingIntent? = runCatching {
+            instance?.getActiveNotifications(arrayOf(key))?.firstOrNull()
+                ?.notification?.contentIntent
+        }.getOrNull()
 
         /** Set by the UI while it is open; told that something changed. Main thread only. */
         var onChange: (() -> Unit)? = null

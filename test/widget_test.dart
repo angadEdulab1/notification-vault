@@ -96,4 +96,57 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('WhatsApp'), findsNothing);
   });
+
+  testWidgets('a chat is one row that opens all its messages', (t) async {
+    final calls = <MethodCall>[];
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('vault'), (c) async {
+      calls.add(c);
+      Map<String, Object?> row(int id, String sender, String text) => {
+        'id': id,
+        'package': 'w',
+        'label': 'WhatsApp',
+        'title': 'Family',
+        'text': text,
+        'sender': sender,
+        'removed': 0,
+        'starred': 0,
+        'is_message': 1,
+        'sbn_key': 'k',
+        'chat_count': 2,
+        'post_time': DateTime.now().millisecondsSinceEpoch,
+      };
+      switch (c.method) {
+        case 'list':
+          final args = c.arguments as Map<Object?, Object?>;
+          return [
+            row(2, 'You', 'see you'),
+            if (args['chatKey'] == 'k') row(1, 'Asha', 'dinner?'),
+          ];
+        case 'status':
+          return {'granted': true, 'connected': true, 'batteryExempt': true};
+        case 'applyRetention':
+          return 0;
+      }
+      return null;
+    });
+    messenger.setMockStreamHandler(
+      const EventChannel('vault/changes'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    await t.pumpWidget(const VaultApp(locked: false, onboarded: true));
+    await t.pumpAndSettle();
+    expect(find.text('WhatsApp · 2 messages'), findsOneWidget);
+
+    await t.tap(find.text('Family'));
+    await t.pumpAndSettle();
+    expect(find.text('dinner?'), findsOneWidget);
+
+    await t.tap(find.text('dinner?'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Star'));
+    await t.pumpAndSettle();
+    final star = calls.singleWhere((c) => c.method == 'setStarred');
+    expect(star.arguments, {'id': 1, 'on': true});
+  });
 }

@@ -9,9 +9,9 @@ import java.util.Locale
 object Exporter {
     private val columns = listOf(
         "id", "time", "app", "package", "title", "sender", "text", "big_text", "sub_text",
-        "removed", "removed_time", "is_message", "channel_id", "category", "sbn_key",
+        "removed", "removed_time", "is_message", "starred", "channel_id", "category", "sbn_key",
     )
-    private val flags = setOf("removed", "is_message")
+    private val flags = setOf("removed", "is_message", "starred")
 
     /** Writes the whole vault to [out] row by row and returns the number of rows. */
     fun export(db: VaultDb, out: OutputStream, csv: Boolean): Int {

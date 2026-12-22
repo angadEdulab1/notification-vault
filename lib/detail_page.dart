@@ -4,9 +4,9 @@ import 'package:intl/intl.dart';
 
 import 'app_icon.dart';
 import 'home_page.dart';
+import 'open_app.dart';
 import 'vault.dart';
 
-/// Pops with `true` if the notification was deleted.
 class DetailPage extends StatefulWidget {
   const DetailPage({required this.id, super.key});
 
@@ -18,6 +18,14 @@ class DetailPage extends StatefulWidget {
 
 class _DetailPageState extends State<DetailPage> {
   late final Future<Detail?> _detail = Vault.detail(widget.id);
+
+  /// What the user just chose; until then the saved value counts.
+  bool? _starred;
+
+  Future<void> _star(bool on) async {
+    setState(() => _starred = on);
+    await Vault.setStarred(widget.id, on: on);
+  }
 
   String _shareText(Detail d) => [
     d.item.title,
@@ -42,7 +50,7 @@ class _DetailPageState extends State<DetailPage> {
     );
     if (!sure) return;
     await Vault.delete(widget.id);
-    if (mounted) Navigator.of(context).pop(true);
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -50,11 +58,22 @@ class _DetailPageState extends State<DetailPage> {
     future: _detail,
     builder: (context, snapshot) {
       final d = snapshot.data;
+      final starred = _starred ?? d?.item.starred ?? false;
       return Scaffold(
         appBar: AppBar(
           actions: d == null
               ? null
               : [
+                  IconButton(
+                    tooltip: 'Open ${d.item.label}',
+                    icon: const Icon(Icons.open_in_new),
+                    onPressed: () => openOriginal(context, d.item),
+                  ),
+                  IconButton(
+                    tooltip: starred ? 'Remove star' : 'Star',
+                    icon: Icon(starred ? Icons.star : Icons.star_border),
+                    onPressed: () => _star(!starred),
+                  ),
                   IconButton(
                     tooltip: 'Copy text',
                     icon: const Icon(Icons.copy),

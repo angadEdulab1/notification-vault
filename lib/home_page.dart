@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import 'app_icon.dart';
 import 'apps_page.dart';
+import 'chat_page.dart';
 import 'detail_page.dart';
 import 'settings_page.dart';
 import 'status_page.dart';
@@ -82,13 +84,13 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _reload() async {
+  Future<void> _reload({int limit = _pageSize}) async {
     final generation = ++_generation;
-    final items = await Vault.list(_filter, limit: _pageSize);
+    final items = await Vault.list(_filter, limit: limit);
     if (!mounted || generation != _generation) return;
     setState(() {
       _items = items;
-      _hasMore = items.length == _pageSize;
+      _hasMore = items.length == limit;
       _loaded = true;
       _loadingMore = false;
       _newAbove = false;
@@ -171,12 +173,14 @@ class _HomePageState extends State<HomePage> {
   Future<void> _openItem(Item item) async {
     // Otherwise the search keyboard pops up again on return.
     FocusManager.instance.primaryFocus?.unfocus();
-    final deleted = await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<bool>(builder: (_) => DetailPage(id: item.id)));
-    if ((deleted ?? false) && mounted) {
-      setState(() => _items.removeWhere((i) => i.id == item.id));
-    }
+    final asChat = item.isMessage && _filter.groupsChats;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => asChat ? ChatPage(chat: item) : DetailPage(id: item.id),
+      ),
+    );
+    // It may have been starred or deleted; stay at the same place in the list.
+    if (mounted) await _reload(limit: max(_pageSize, _items.length));
   }
 
   @override
@@ -272,6 +276,13 @@ class _HomePageState extends State<HomePage> {
       child: Row(
         spacing: 8,
         children: [
+          FilterChip(
+            avatar: Icon(_filter.starred ? Icons.star : Icons.star_border),
+            label: const Text('Starred'),
+            selected: _filter.starred,
+            showCheckmark: false,
+            onSelected: (on) => _setFilter(_filter.withStarred(on)),
+          ),
           InputChip(
             avatar: const Icon(Icons.apps),
             label: Text(switch (apps) {
@@ -395,12 +406,22 @@ class _ItemTile extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          item.label,
+                          item.chatCount > 1
+                              ? '${item.label} · ${item.chatCount} messages'
+                              : item.label,
                           style: small,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
+                      if (item.starred) ...[
+                        Icon(
+                          Icons.star,
+                          size: 14,
+                          color: theme.colorScheme.primary,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       Text(
                         TimeOfDay.fromDateTime(item.time).format(context),
                         style: small,
