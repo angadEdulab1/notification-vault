@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notification_vault/apps_page.dart';
+import 'package:notification_vault/chat_page.dart';
 import 'package:notification_vault/main.dart';
+import 'package:notification_vault/vault.dart';
 
 void main() {
   testWidgets('home groups by day, names group senders, and pages', (t) async {
@@ -209,5 +211,63 @@ void main() {
     await t.pumpAndSettle();
     expect(calls, ['setStarred 1', 'deleteChat 2']);
     expect(find.text('Family'), findsNothing);
+  });
+
+  test('highlight marks word starts, ignoring case and symbols', () {
+    List<String?> marked(String text, String query) => [
+      for (final s in highlight(text, query, const TextStyle()).children ?? [])
+        if ((s as TextSpan).style != null) s.text,
+    ];
+    expect(marked('Sukhi roti, ROTIyan, chaparoti', 'roti'), ['roti', 'ROTI']);
+    expect(marked('ok (a+b)?', '(a+b)?'), ['(a+b)?']);
+    expect(marked('anything', ''), isEmpty);
+  });
+
+  testWidgets('search inside a chat keeps to that chat', (t) async {
+    final queries = <Object?>[];
+    Map<String, Object?> row(int id, String text) => {
+      'id': id,
+      'package': 'w',
+      'label': 'App',
+      'title': 'Family',
+      'text': text,
+      'sender': 'Asha',
+      'is_message': 1,
+      'sbn_key': 'k',
+      'post_time': DateTime.now().millisecondsSinceEpoch,
+    };
+    final messenger = t.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(const MethodChannel('vault'), (c) async {
+      if (c.method != 'list') return null;
+      final args = c.arguments as Map<Object?, Object?>;
+      expect(args['chatKey'], 'k');
+      queries.add(args['query']);
+      return switch (args['query']) {
+        '' => [row(2, 'roti'), row(1, 'hello')],
+        'roti' => [row(2, 'roti')],
+        _ => <Object?>[],
+      };
+    });
+    messenger.setMockStreamHandler(
+      const EventChannel('vault/changes'),
+      MockStreamHandler.inline(onListen: (_, _) {}),
+    );
+    await t.pumpWidget(MaterialApp(home: ChatPage(chat: Item(row(2, 'roti')))));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Search in this chat'));
+    await t.pumpAndSettle();
+
+    await t.enterText(find.byType(TextField), 'roti');
+    await t.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('hello'), findsNothing);
+
+    await t.enterText(find.byType(TextField), 'zzz');
+    await t.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.text('No message matches.'), findsOneWidget);
+
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    expect(find.text('hello'), findsOneWidget);
+    expect(queries, ['', 'roti', 'zzz', '']);
   });
 }

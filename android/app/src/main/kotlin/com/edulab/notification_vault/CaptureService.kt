@@ -94,15 +94,25 @@ class CaptureService : NotificationListenerService() {
         )
 
         val style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(n)
-        val chat = style?.conversationTitle?.toString()?.let { cleanChatTitle(sbn.packageName, it) }
+        val self = style?.user?.name?.toString()
+        // Instagram gives the phone owner's own account name as the title of every chat.
+        val chat = style?.conversationTitle?.toString()
+            ?.let { cleanChatTitle(sbn.packageName, it) }?.takeIf { it != self }
+        val other = style?.messages?.lastOrNull { it.person?.name != null && it.person?.name?.toString() != self }
+            ?.person?.name?.toString()
+        val plainTitle = if (self == null) title else title?.removePrefix("$self: ")
+        val chatTitle = chat
+            ?: (if (style?.isGroupConversation == true) plainTitle ?: other else other ?: plainTitle)
         val messages = style?.let { it.historicMessages + it.messages }.orEmpty().mapNotNull { m ->
             val text = m.text?.toString()?.ifBlank { null }
                 ?: m.dataMimeType?.let { "[$it]" } ?: return@mapNotNull null
             // No sender means it was written by the phone's owner (an inline reply).
-            val sender = m.person?.name?.toString() ?: "You"
+            val sender = m.person?.name?.toString()?.takeIf { it != self } ?: "You"
             val sane = m.timestamp in sbn.postTime - 60 * VaultDb.DAY..sbn.postTime + VaultDb.DAY
             base.copy(
-                title = chat ?: title ?: sender, text = text, sender = sender, isMessage = true,
+                title = chatTitle ?: sender, text = text, sender = sender, isMessage = true,
+                // With both, the key belongs to one chat for good, whatever its title says.
+                keyIsChat = sbn.tag != null && n.shortcutId != null,
                 messageTime = m.timestamp, postTime = if (sane) m.timestamp else sbn.postTime,
             )
         }

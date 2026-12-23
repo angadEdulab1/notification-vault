@@ -24,6 +24,8 @@ data class Entry(
     val subText: String? = null,
     val sender: String? = null,
     val isMessage: Boolean = false,
+    /** The key identifies the chat, so a new title means that the chat was renamed. */
+    val keyIsChat: Boolean = false,
     /** Sender-side timestamp of a chat message; 0 if the app gave none. */
     val messageTime: Long = 0,
     val postTime: Long,
@@ -71,6 +73,7 @@ class VaultDb private constructor(private val file: File) {
         if (version < 1) SCHEMA_V1.forEach { db.execSQL(it) }
         if (version < 2) SCHEMA_V2.forEach { db.execSQL(it) }
         if (version < 3) SCHEMA_V3.forEach { db.execSQL(it) }
+        if (version < 4) SCHEMA_V4.forEach { db.execSQL(it) }
         db.execSQL("PRAGMA user_version=$SCHEMA_VERSION")
     }
 
@@ -112,8 +115,19 @@ class VaultDb private constructor(private val file: File) {
         )
     }
 
-    /** Saves what is new in [entries] and returns how many rows were added. */
-    fun save(entries: List<Entry>): Int = write { db -> entries.count { insert(db, it) } }
+    /** Saves what is new in [entries] and returns how many rows were added or changed. */
+    fun save(entries: List<Entry>): Int = write { db ->
+        var changed = entries.count { insert(db, it) }
+        entries.lastOrNull { it.keyIsChat }?.let {
+            // Keep a renamed chat together under its new name.
+            db.run(
+                "UPDATE notifications SET title=? WHERE is_message=1 AND sbn_key=? AND title<>?",
+                it.title, it.key, it.title,
+            )
+            changed += db.long("SELECT changes()").toInt()
+        }
+        changed
+    }
 
     private fun insert(db: SQLiteConnection, e: Entry): Boolean {
         // A chat message with a timestamp is unique for ever: apps repeat old messages each time
@@ -207,10 +221,12 @@ class VaultDb private constructor(private val file: File) {
             val match = ftsQuery(query)
             if (match != null) {
                 where += "n.id IN (SELECT rowid FROM notifications_fts WHERE notifications_fts MATCH ?)"
-                args += match
+                // Every message of a chat has its title, so in a chat only the rest is searched.
+                args += if (inChat) "{text sender} : ($match)" else match
             } else { // Only emoji or punctuation, which FTS does not index.
-                where += "(instr(n.title,?) OR instr(n.text,?) OR instr(n.big_text,?))"
-                repeat(3) { args += query }
+                val columns = if (inChat) listOf("text") else listOf("title", "text", "big_text")
+                where += columns.joinToString(" OR ", "(", ")") { "instr(n.$it,?)" }
+                repeat(columns.size) { args += query }
             }
         }
         (f["beforeTime"] as? Number)?.let {
@@ -349,7 +365,7 @@ class VaultDb private constructor(private val file: File) {
 
     companion object {
         const val DAY = 86_400_000L
-        private const val SCHEMA_VERSION = 3
+        private const val SCHEMA_VERSION = 4
 
         private const val CHAT_COUNT = "CASE WHEN n.is_message=1 THEN (SELECT COUNT(*) " +
             "FROM notifications m WHERE m.is_message=1 AND m.sbn_key=n.sbn_key " +
@@ -407,6 +423,21 @@ class VaultDb private constructor(private val file: File) {
             "CREATE INDEX notif_starred ON notifications(post_time, id) WHERE starred=1",
             """CREATE INDEX notif_chat ON notifications(sbn_key, title, post_time, id)
                WHERE is_message=1""",
+        )
+
+        /** Titles can change; and Instagram chats saved under the owner's own name are renamed. */
+        private val SCHEMA_V4 = listOf(
+            """CREATE TRIGGER notif_fts_title AFTER UPDATE OF title ON notifications BEGIN
+                 INSERT INTO notifications_fts(notifications_fts,rowid,title,text,big_text,sender)
+                 VALUES('delete',old.id,old.title,old.text,old.big_text,old.sender);
+                 INSERT INTO notifications_fts(rowid,title,text,big_text,sender)
+                 VALUES(new.id,new.title,new.text,new.big_text,new.sender); END""",
+            """UPDATE notifications SET title=COALESCE((SELECT m.sender FROM notifications m
+                 WHERE m.is_message=1 AND m.sbn_key=notifications.sbn_key
+                 AND m.sender NOT IN ('You',notifications.title)
+                 ORDER BY m.post_time DESC, m.id DESC LIMIT 1), title)
+               WHERE is_message=1 AND package='com.instagram.android'
+               AND sbn_key LIKE '%|direct|%'""",
         )
 
         @Volatile private var instance: VaultDb? = null

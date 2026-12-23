@@ -73,6 +73,7 @@ only the apps you want.
 
 - A chat is one row on the home screen; tap it to read all its saved messages. Tap a message to star,
   copy or delete it. Search results and the *Starred* filter show single messages.
+- The search button inside a chat searches only that chat.
 - On the home screen, swipe a row right to delete it (with a few seconds to undo) and left to star it.
   Deleting a chat row deletes all its saved messages.
 - Starred notifications are never auto-deleted. *Delete all* does delete them.

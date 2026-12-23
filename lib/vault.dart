@@ -201,6 +201,7 @@ abstract final class Vault {
   /// Messages of the chat that [chat] belongs to, newest first.
   static Future<List<Item>> chat(
     Item chat, {
+    String query = '',
     Item? after,
     required int limit,
   }) async {
@@ -208,6 +209,7 @@ abstract final class Vault {
         .invokeListMethod<Map<Object?, Object?>>('list', {
           'chatKey': chat.key,
           'chatTitle': chat.title,
+          'query': query,
           'beforeTime': after?.time.millisecondsSinceEpoch,
           'beforeId': after?.id,
           'limit': limit,
