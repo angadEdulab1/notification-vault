@@ -227,6 +227,7 @@ class _ChatPageState extends State<ChatPage> {
                   Expanded(
                     child: Text(
                       widget.chat.title ?? widget.chat.label,
+                      style: Theme.of(context).textTheme.titleMedium,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
